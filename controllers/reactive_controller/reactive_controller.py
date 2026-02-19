@@ -31,6 +31,9 @@ right_motor.setPosition(float('inf'))
 left_motor.setVelocity(0.0)
 right_motor.setVelocity(0.0)
 
+BASE_SPEED = 4.0
+TURN_SPEED = 2.5
+
 # ==============================
 # COVERAGE GRID
 # ==============================
@@ -50,27 +53,16 @@ def position_to_grid(x, y):
         return i, j
     return None
 
-def print_grid_snapshot():
-    print("\n--- GRID SNAPSHOT ---")
-    for j in reversed(range(GRID_CELLS)):
-        row = ""
-        for i in range(GRID_CELLS):
-            if coverage_grid[i, j] == 1:
-                row += "# "
-            else:
-                row += ". "
-        print(row)
-
 # ==============================
-# OBSTACLE AVOIDANCE STATE
+# STATE MACHINE
 # ==============================
 
-AVOIDING = False
-ENTER_THRESHOLD = 0.45
-EXIT_THRESHOLD  = 0.60
+STATE_FORWARD = 0
+STATE_TURNING = 1
 
-BASE_SPEED = 4.0
-TURN_SPEED = 2.5
+state = STATE_FORWARD
+
+OBSTACLE_THRESHOLD = 0.45
 
 step_count = 0
 
@@ -85,7 +77,6 @@ while robot.step(timestep) != -1:
     x, y = position[0], position[1]
 
     grid_index = position_to_grid(x, y)
-
     if grid_index is not None:
         coverage_grid[grid_index] = 1
 
@@ -103,33 +94,33 @@ while robot.step(timestep) != -1:
     else:
         min_distance = max_range
 
-    # ---- STATE MACHINE ----
-    if not AVOIDING and min_distance < ENTER_THRESHOLD:
-        AVOIDING = True
+    # ---- STATE TRANSITIONS ----
 
-    if AVOIDING and min_distance > EXIT_THRESHOLD:
-        AVOIDING = False
+    if state == STATE_FORWARD:
+        if min_distance < OBSTACLE_THRESHOLD:
+            state = STATE_TURNING
+            print("STATE → TURNING")
+
+    elif state == STATE_TURNING:
+        if min_distance > OBSTACLE_THRESHOLD:
+            state = STATE_FORWARD
+            print("STATE → FORWARD")
 
     # ---- MOTION CONTROL ----
-    if AVOIDING:
-        left_motor.setVelocity(TURN_SPEED)
-        right_motor.setVelocity(-TURN_SPEED)
-    else:
+
+    if state == STATE_FORWARD:
         left_motor.setVelocity(BASE_SPEED)
         right_motor.setVelocity(BASE_SPEED)
 
-    # ---- DEBUG PRINTS ----
+    elif state == STATE_TURNING:
+        left_motor.setVelocity(TURN_SPEED)
+        right_motor.setVelocity(-TURN_SPEED)
+
+    # ---- COVERAGE PRINT ----
+
     step_count += 1
-
-    if step_count % 20 == 0:
-        print("\nRobot position:", round(x,3), round(y,3))
-        print("Activated cell:", grid_index)
-        print("Min front distance:", round(min_distance,3))
-        print("Avoiding state:", AVOIDING)
-
-    if step_count % 80 == 0:
+    if step_count % 40 == 0:
         covered = np.sum(coverage_grid)
         total = GRID_CELLS * GRID_CELLS
         percent = (covered / total) * 100
-        print("Coverage:", round(percent,2), "%")
-        print_grid_snapshot()
+        print("Coverage:", round(percent, 2), "%")
